@@ -10,7 +10,13 @@ LuckyLillia Bot 的命令行启动器。首次运行会自动下载 Node.js 和 
 
 启动后打开 WebUI（默认端口 3080）进行设置。
 
-登录 QQ 账号需要 **NTQQ 协议**插件。用 `--direct` 或 `--nativeqq` 启动时会自动安装并启用它；也可以在 WebUI →「插件」里安装。只用 QQ 官方机器人（AppID 登录）时不需要。
+登录 QQ 账号需要 **NTQQ 协议**插件，在 WebUI →「插件」里安装，或启动时安装：
+
+```bash
+./LuckyLillia --plugin @luckylillia-dev/plugin-nt-protocol
+```
+
+只用 QQ 官方机器人（AppID 登录）时不需要。
 
 NTQQ 协议需要 Auth Token（[获取](https://auth.luckylillia.com)），任选一种方式提供：
 
@@ -20,7 +26,7 @@ NTQQ 协议需要 Auth Token（[获取](https://auth.luckylillia.com)），任�
 
 ## 登录方式
 
-以下两种方式都由 NTQQ 协议插件提供，指定时自动安装并启用插件：
+以下两种方式都由 NTQQ 协议插件提供：
 
 | 方式 | 参数 | 说明 |
 |------|------|------|
@@ -29,7 +35,9 @@ NTQQ 协议需要 Auth Token（[获取](https://auth.luckylillia.com)），任�
 
 不指定时使用插件中保存的设置，默认 NativeQQ。
 
-## 常用参数
+## 参数
+
+CLI 自己只有三个参数：`--update`（更新 CLI 和 LLBot）、`-h, --help`、`-v, --version`。其他参数都原样交给 LLBot，由本体和插件解析。常用的有：
 
 | 参数 | 说明 |
 |------|------|
@@ -42,13 +50,12 @@ NTQQ 协议需要 Auth Token（[获取](https://auth.luckylillia.com)），任�
 | `--qq-path=<路径>` | QQ 可执行文件，需配合 `--nativeqq` |
 | `-p, --protocol=<平台>` | 协议平台：`linux` / `windows` / `macos` / `watch` |
 | `--cdn=<cf\|china>` | 接入点，默认 `cf` |
+| `--plugin <包名>` | 安装（没装时）并启用插件 |
 | `--debug` | 调试模式 |
-| `--update` | 更新 CLI 和 LLBot |
-| `-h, --help` / `-v, --version` | 帮助 / 版本 |
 
 插件开发和排障：`--plugin-dir=<目录>`（可重复）、`--plugin-hmr`、`--dev`、`--dump-packets[=<文件>]`、`--cmd-whitelist`。
 
-CLI 不认识的 LLBot 参数放在 `--` 后面原样传递，例如启动时安装其他插件：`./LuckyLillia -- --plugin <插件包名>`。
+`--plugin-dir`、`--nativeqq-config`、`--qq-path`、`--dump-packets` 的相对路径按当前目录解析。
 
 ## 环境变量
 
@@ -57,7 +64,7 @@ CLI 不认识的 LLBot 参数放在 `--` 后面原样传递，例如启动时安
 ## 示例
 
 ```bash
-# 纯协议登录
+# 纯协议登录（已装 NTQQ 协议插件）
 ./LuckyLillia --direct -q 123456789
 
 # NativeQQ 登录（Linux）

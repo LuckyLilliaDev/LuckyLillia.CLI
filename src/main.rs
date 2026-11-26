@@ -118,8 +118,7 @@ fn main() {
     println!("================");
 
     println!();
-    let llbot_args = cli::with_protocol_plugin(&parsed.llbot_args);
-    let mut cmd = llbot_command(&node_path, &llbot_dir, &llbot_args);
+    let mut cmd = llbot_command(&node_path, &llbot_dir, &parsed.llbot_args);
 
     let process: SharedChild = Arc::new(Mutex::new(None));
     let stop_requests = Arc::new(AtomicUsize::new(0));
@@ -359,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_forwards_login_options() {
+    fn launch_forwards_llbot_arguments_unchanged() {
         let args = [
             "-q",
             "123456789",
@@ -379,17 +378,6 @@ mod tests {
             &parsed.llbot_args,
         );
 
-        assert_eq!(
-            cmd.get_args().skip(4).collect::<Vec<_>>(),
-            [
-                "--qq=123456789",
-                "--protocol=windows",
-                "--cdn=china",
-                "--debug",
-                "--direct",
-                "--instance=bot2",
-                "--webui-port=3081"
-            ]
-        );
+        assert_eq!(cmd.get_args().skip(4).map(|arg| arg.to_str().unwrap()).collect::<Vec<_>>(), args);
     }
 }

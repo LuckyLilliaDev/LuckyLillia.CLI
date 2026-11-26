@@ -30,38 +30,17 @@ Linux / macOS 使用对应平台的 `LuckyLillia` 和 `node`。所有实例共�
 
 ## CLI 的参数契约
 
-`src/cli.rs` 集中维护选项清单、解析及帮助。改 LLBot 启动参数时，对照 Bot 的实际消费者，避免只更新帮助或透传清单的一处。
+CLI 只认自己的三个参数：`--update` 执行更新后退出，`--help` / `-h`、`--version` / `-v` 输出帮助或版本后退出。同时出现时优先级为帮助 > 版本 > 更新，它们都不传给 LLBot。
 
-| 参数 | 行为 |
-|------|------|
-| `--qq` / `-q` | 快速登录 QQ 号；未指定实例时，LLBot 可选用已有的同名 QQ 实例 |
-| `--instance` | 指定本次启动的目标实例（默认 `default`，单实例参数如 `-q` / `--protocol` 作用于它，多实例在 WebUI 中统一管理） |
-| `--webui-port` | 覆盖统一 WebUI 网关端口，Bot 接受 `1–65535`，默认读取 `data/manager.json`（初始 `3080`） |
-| `--direct` | 固定纯协议登录 |
-| `--nativeqq` / `--nativeqq-config` | 固定 NativeQQ 桥接，后者同时指定配置文件 |
-| `--qq-path` | 指定 QQ 可执行文件；正常启动时，CLI 解析的此选项要求同时出现 `--nativeqq` 或 `--nativeqq-config` |
-| `--protocol` / `-p` | 选择协议平台，不自动选择纯协议登录 |
-| `--cdn` / `--debug` | 接入点 CDN / 调试开关 |
-| `--plugin-dir` / `--plugin-hmr` | 追加插件扫描目录（可重复）/ 开启插件热重载 |
-| `--dev` | 使用 development 原生包和 `data/auth_token.dev.txt` |
-| `--dump-packets[=<file.csv>]` | 纯协议 SSO 抓包，可选路径只支持 `=` 写法 |
-| `--cmd-whitelist` | 纯协议排障，限制可发送的出站命令 |
-| `--update` | CLI 自己执行更新后退出 |
-| `--help` / `-h`、`--version` / `-v` | CLI 自己输出帮助或版本后退出 |
+其他参数一律按原顺序原样传给 LLBot，CLI 不认识、不校验、不改写：本体和插件（如 NTQQ 协议插件的 `--direct`、`--nativeqq`、`-q`）各自解析，LLBot 或插件新增参数时 CLI 不用跟着改。拼错的参数会被 LLBot 忽略，不会报错。
 
-必填值支持 `--name=value` 和 `--name value`，已知选项规范为长名，值用 `--name=value` 传递。保留重复的 `--plugin-dir`。选项值的具体业务含义及验证由 Bot 决定，CLI 负责识别参数、缺值、开关带值和必要的组合约束。
+唯一的处理是路径：LLBot 在 `bin/llbot` 下运行，`--plugin-dir`、`--nativeqq-config`、`--qq-path`（`--name=value` 或 `--name value`）和 `--dump-packets=<file>`（只有 `=` 写法）的相对路径按调用 CLI 时的当前目录转成绝对路径。Windows 分发名改名重启时保留调用目录，确保相对路径的基准不变。
 
-已知路径选项 `--nativeqq-config`、`--qq-path`、`--plugin-dir` 及 `--dump-packets=<file>` 按调用 CLI 时的当前目录转换为绝对路径。Windows 分发名改名重启时保留调用目录，确保这些相对路径的基准不变。
+兼容旧写法：第一个 `--` 后的参数原样传递，不识别 CLI 参数，也不转换路径。
 
-未知或过时的选项报错退出 `2`，不会默默丢弃。`--headless` 的替代项为 `--direct`，`--pmhq` / `--no-headless` 的替代项为 `--nativeqq`，`--pmhq-config` 的替代项为 `--nativeqq-config`；旧的 QQ 控制台、工作目录和随 QQ 退出等选项已移除。
+## 环境变量
 
-第一个 `--` 后的参数保持原样传给 LLBot，不再作为 CLI 选项解析。因此 `-- --update` 不更新 CLI，`--` 后的相对路径由 LLBot 按 `bin/llbot` 解析。这是使用新版 LLBot 参数的扩展入口，CLI 不替它校验或改写。
-
-## 登录方式与环境变量
-
-未给登录方式参数时，LLBot 使用实例保存的设置。新实例默认 `mode=nativeqq`，纯协议的默认平台为 `macos`；旧实例可保留迁移后的 `direct` / `linux` 等设置。`--nativeqq` 或 `--nativeqq-config` 固定桥接，`--direct` 固定纯协议；同时给出时桥接优先。`--protocol` / `-p` 只固定协议平台，不改变登录方式。NativeQQ 需要用户已安装 QQ，启动 QQ 和快速登录由 Bot 控制。
-
-子进程继承调用环境，包括 `LLBOT_INSTANCE`、`LLBOT_WEBUI_HOST`、`LLBOT_WEBUI_PORT`、`LLBOT_LOG_LEVEL`、`PROTOCOL`、`CDN` 和 `AUTH_TOKEN`。LLBot 应用这些值，并处理相应启动参数的覆盖关系，例如 `--instance` > `LLBOT_INSTANCE`、`--webui-port` > `LLBOT_WEBUI_PORT`、`--protocol` > `PROTOCOL`、`--cdn` > `CDN`。
+子进程继承调用环境，包括 `LLBOT_INSTANCE`、`LLBOT_WEBUI_HOST`、`LLBOT_WEBUI_PORT`、`LLBOT_LOG_LEVEL`、`PROTOCOL`、`CDN` 和 `AUTH_TOKEN`，由 LLBot 和插件应用，并处理与同名启动参数的覆盖关系。
 
 ## 生命周期
 
