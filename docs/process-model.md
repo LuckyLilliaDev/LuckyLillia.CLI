@@ -32,9 +32,9 @@ Linux / macOS 使用对应平台的 `LuckyLillia` 和 `node`。所有实例共�
 
 CLI 只认自己的三个参数：`--update` 执行更新后退出，`--help` / `-h`、`--version` / `-v` 输出帮助或版本后退出。同时出现时优先级为帮助 > 版本 > 更新，它们都不传给 LLBot。
 
-其他参数一律按原顺序原样传给 LLBot，CLI 不认识、不校验、不改写：本体和插件（如 NTQQ 协议插件的 `--direct`、`--nativeqq`、`-q`）各自解析，LLBot 或插件新增参数时 CLI 不用跟着改。拼错的参数会被 LLBot 忽略，不会报错。
+其他参数一律按原顺序原样传给 LLBot，CLI 不认识、不校验、不改写：本体和插件（如 NTQQ 协议插件在 `llbot.args` 里声明的 `--ntqq-mode`、`--ntqq-account`）各自解析，LLBot 或插件新增参数时 CLI 不用跟着改。拼错的参数会被 LLBot 忽略，不会报错。
 
-唯一的处理是路径：LLBot 在 `bin/llbot` 下运行，`--plugin-dir`、`--nativeqq-config`、`--qq-path`（`--name=value` 或 `--name value`）和 `--dump-packets=<file>`（只有 `=` 写法）的相对路径按调用 CLI 时的当前目录转成绝对路径。Windows 分发名改名重启时保留调用目录，确保相对路径的基准不变。
+唯一的处理是路径：LLBot 在 `bin/llbot` 下运行，`--plugin-dir`、`--ntqq-qq-path`（`--name=value` 或 `--name value`）和 `--dump-packets=<file>`（只有 `=` 写法）的相对路径按调用 CLI 时的当前目录转成绝对路径。Windows 分发名改名重启时保留调用目录，确保相对路径的基准不变。
 
 兼容旧写法：第一个 `--` 后的参数原样传递，不识别 CLI 参数，也不转换路径。
 

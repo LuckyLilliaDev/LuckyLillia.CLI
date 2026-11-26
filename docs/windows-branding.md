@@ -64,4 +64,4 @@ python -c "d=open(r'target\release\LuckyLillia.exe','rb').read(); print(d.count(
 `src/main.rs` 先解析命令行，帮助和版本在调用 `normalize_process_name` 前返回；参数解析失败也直接退出。
 因此这些操作不改名，正常运行和 `--update` 才会检查分发名。改名重启只替换可执行文件路径，
 保留原始参数和调用者的工作目录；不要将重启进程的 `current_dir` 改成 exe 目录，否则
-`--plugin-dir`、`--nativeqq-config`、`--qq-path` 等相对路径会指向不同位置。
+`--plugin-dir`、`--ntqq-qq-path` 等相对路径会指向不同位置。

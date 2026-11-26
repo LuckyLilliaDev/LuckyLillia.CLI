@@ -164,7 +164,7 @@ parse_args "$@"
 if [ "$PROTOCOL_MODE" == "headless" ]; then
     chmod +x "$SCRIPT_DIR/bin/llbot/node" "$LLBOT_CLI_BIN" 2>/dev/null
     log "启动模式: 无头"
-    exec "$LLBOT_CLI_BIN" --direct "${LLBOT_ARGS[@]}"
+    exec "$LLBOT_CLI_BIN" --ntqq-mode=direct "${LLBOT_ARGS[@]}"
 fi
 
 # 环境检查
@@ -253,10 +253,10 @@ run_llbot() {
     log "启动模式: 有头 / $([ "$DISPLAY_MODE" == "shell" ] && echo "Shell" || echo "GUI")"
 
     if [ "$DISPLAY_MODE" == "shell" ]; then
-        exec env "${IM_ENV[@]}" xvfb-run -a "$LLBOT_CLI_BIN" --nativeqq "${LLBOT_ARGS[@]}"
+        exec env "${IM_ENV[@]}" xvfb-run -a "$LLBOT_CLI_BIN" --ntqq-mode=native "${LLBOT_ARGS[@]}"
     else
         [ "$DISTRO" != "arch" ] && xhost +local:$(whoami) > /dev/null 2>&1
-        exec env "${IM_ENV[@]}" "$LLBOT_CLI_BIN" --nativeqq "${LLBOT_ARGS[@]}"
+        exec env "${IM_ENV[@]}" "$LLBOT_CLI_BIN" --ntqq-mode=native "${LLBOT_ARGS[@]}"
     fi
 }
 

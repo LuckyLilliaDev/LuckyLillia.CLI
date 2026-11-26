@@ -15,7 +15,7 @@ pub struct CommandLine {
 }
 
 /// LLBot 在 bin/llbot 下运行，这些参数的相对路径按启动 CLI 时的目录转成绝对路径；只转换，不检查。
-const PATH_ARGS: &[&str] = &["--plugin-dir", "--nativeqq-config", "--qq-path"];
+const PATH_ARGS: &[&str] = &["--plugin-dir", "--ntqq-qq-path"];
 /// 路径可选、只接受 = 写法的参数：后面单独的一项不是它的值。
 const OPTIONAL_PATH_ARGS: &[&str] = &["--dump-packets"];
 
@@ -143,13 +143,12 @@ mod tests {
     fn makes_relative_paths_absolute_in_either_form() {
         assert_eq!(
             forwarded(&[
-                "--plugin-dir", "插件 目录/一", "--nativeqq-config=配置/桥接.json", "--qq-path", "QQ 目录/QQ.exe",
+                "--plugin-dir", "插件 目录/一", "--ntqq-qq-path", "QQ 目录/QQ.exe",
                 "--plugin-dir=插件 目录/二", "--dump-packets=抓包/session.csv",
             ]),
             [
                 format!("--plugin-dir={}", absolute("插件 目录/一")),
-                format!("--nativeqq-config={}", absolute("配置/桥接.json")),
-                format!("--qq-path={}", absolute("QQ 目录/QQ.exe")),
+                format!("--ntqq-qq-path={}", absolute("QQ 目录/QQ.exe")),
                 format!("--plugin-dir={}", absolute("插件 目录/二")),
                 format!("--dump-packets={}", absolute("抓包/session.csv")),
             ]
