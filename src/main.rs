@@ -118,7 +118,8 @@ fn main() {
     println!("================");
 
     println!();
-    let mut cmd = llbot_command(&node_path, &llbot_dir, &parsed.llbot_args);
+    let llbot_args = cli::with_protocol_plugin(&parsed.llbot_args);
+    let mut cmd = llbot_command(&node_path, &llbot_dir, &llbot_args);
 
     let process: SharedChild = Arc::new(Mutex::new(None));
     let stop_requests = Arc::new(AtomicUsize::new(0));

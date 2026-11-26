@@ -190,11 +190,25 @@ fn absolute_path(value: &str, name: &str) -> Result<String, String> {
         .map_err(|_| format!("{} 的绝对路径无法表示为 Unicode 字符串。", name))
 }
 
+/// NTQQ 协议插件：--direct 和 --nativeqq 是它的登录方式，LLBot 本体没有这个插件时两者都不起作用。
+pub const NT_PROTOCOL_PLUGIN: &str = "@luckylillia-dev/plugin-nt-protocol";
+
+/// 指定了 NTQQ 协议插件的登录方式时，再让 LLBot 启用这个插件（没装时先安装）。
+/// 只看最终参数，-- 后原样传入的登录方式同样算数；已经提到这个插件时不再重复添加。
+pub fn with_protocol_plugin(args: &[String]) -> Vec<String> {
+    let mut args = args.to_vec();
+    let login_mode = args.iter().any(|arg| arg == "--direct") || selects_nativeqq(&args);
+    if login_mode && !args.iter().any(|arg| arg.contains(NT_PROTOCOL_PLUGIN)) {
+        args.push(format!("--plugin={}", NT_PROTOCOL_PLUGIN));
+    }
+    args
+}
+
 fn selects_nativeqq(args: &[String]) -> bool {
     if args.iter().any(|arg| arg == "--nativeqq") {
         return true;
     }
-    // 与 LLBot 的 getNativeQQTarget 一致：第一个 = 写法优先于空格写法，空值不选桥接。
+    // 与 NTQQ 协议插件的解析一致：第一个 = 写法优先于空格写法，空值不选桥接。
     // 检查的是最终 argv，因此 -- 后原样传入的桥接参数也可满足 --qq-path 的要求。
     if let Some(value) = args
         .iter()
@@ -303,8 +317,8 @@ pub fn print_help() {
     println!("LLBot CLI 启动器");
     println!("用法：LuckyLillia [选项] [-- LLBot 扩展参数...]");
     println!();
-    println!("登录方式和协议默认沿用 LLBot 实例配置。");
-    println!("新实例默认使用官方 QQ 客户端桥接，纯协议默认 macos；可用 --direct 指定纯协议。");
+    println!("QQ 账号登录（--direct 纯协议、--nativeqq 官方 QQ 客户端桥接）由 NTQQ 协议插件提供，");
+    println!("指定其中之一时会自动安装并启用该插件；不指定时沿用插件中保存的登录方式。");
     println!();
     println!("CLI 参数：");
     for spec in OPTIONS
@@ -337,7 +351,7 @@ pub fn print_help() {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, Action, CommandLine};
+    use super::{parse, with_protocol_plugin, Action, CommandLine, NT_PROTOCOL_PLUGIN};
 
     fn parse_strs(args: &[&str]) -> Result<CommandLine, String> {
         parse(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())
@@ -649,6 +663,39 @@ mod tests {
             let mut args = vec!["--qq-path=QQ.exe", "--"];
             args.extend(tail);
             assert_eq!(parse_strs(&args).is_ok(), valid, "{:?}", args);
+        }
+    }
+
+    fn plugin_args(args: &[&str]) -> Vec<String> {
+        with_protocol_plugin(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn enables_the_ntqq_protocol_plugin_with_its_login_modes() {
+        let plugin = format!("--plugin={}", NT_PROTOCOL_PLUGIN);
+        for args in [
+            vec!["--direct", "-q=1"],
+            vec!["--nativeqq"],
+            vec!["--nativeqq-config=/c.json"],
+            vec!["--webui-port=3081", "--nativeqq-config", "/c.json"],
+        ] {
+            let mut expected: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            expected.push(plugin.clone());
+            assert_eq!(plugin_args(&args), expected, "{:?}", args);
+        }
+    }
+
+    #[test]
+    fn leaves_other_launches_and_an_already_named_plugin_alone() {
+        for args in [
+            vec![],
+            vec!["--webui-port=3081", "-q=1"],
+            vec!["--nativeqq-config="],
+            vec!["--direct", "--plugin", "@luckylillia-dev/plugin-nt-protocol"],
+            vec!["--nativeqq", "--plugin=a,@luckylillia-dev/plugin-nt-protocol"],
+        ] {
+            let expected: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            assert_eq!(plugin_args(&args), expected, "{:?}", args);
         }
     }
 }
