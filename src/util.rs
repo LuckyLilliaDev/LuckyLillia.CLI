@@ -1,4 +1,3 @@
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -95,65 +94,6 @@ pub fn get_exe_name(base: &str) -> String {
     }
 }
 
-pub fn find_pmhq_exe(exe_dir: &Path) -> Option<PathBuf> {
-    let pmhq_dir = exe_dir.join("bin/pmhq");
-
-    let platform_arch = if cfg!(target_os = "windows") {
-        "win-x64"
-    } else if cfg!(target_os = "linux") {
-        if cfg!(target_arch = "x86_64") {
-            "linux-x64"
-        } else if cfg!(target_arch = "aarch64") {
-            "linux-arm64"
-        } else {
-            ""
-        }
-    } else if cfg!(target_os = "macos") {
-        if cfg!(target_arch = "aarch64") {
-            "macos-arm64"
-        } else {
-            "macos-x64"
-        }
-    } else {
-        ""
-    };
-
-    if !platform_arch.is_empty() {
-        let arch_specific = pmhq_dir.join(get_exe_name(&format!("pmhq-{}", platform_arch)));
-        if arch_specific.exists() {
-            return Some(arch_specific);
-        }
-    }
-
-    let generic = pmhq_dir.join(get_exe_name("pmhq"));
-    if generic.exists() {
-        return Some(generic);
-    }
-
-    None
-}
-
-pub fn find_available_port(start: u16, end: u16) -> Option<u16> {
-    for port in start..end {
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return Some(port);
-        }
-    }
-    None
-}
-
-/// 读取 Auth Token (bin/llbot/data/auth_token.txt); 文件不存在或内容为空返回 None
-pub fn read_auth_token(exe_dir: &Path) -> Option<String> {
-    let path = exe_dir.join("bin/llbot/data/auth_token.txt");
-    let content = std::fs::read_to_string(path).ok()?;
-    let token = content.trim();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token.to_string())
-    }
-}
-
 pub fn wait_exit(code: i32) -> ! {
     println!("\n按任意键退出...");
     let _ = std::io::stdin().read_line(&mut String::new());
@@ -203,12 +143,8 @@ pub fn normalize_process_name(args: &[String]) {
 
     println!("已重命名为 {}, 正在重新启动...", BRAND_EXE_NAME);
     // 重启失败: 文件已是品牌名, 下次启动即生效; 本次仍以当前进程跑完, 不阻断.
-    if Command::new(&target)
-        .args(args)
-        .current_dir(dir)
-        .spawn()
-        .is_ok()
-    {
+    // 保留调用目录, 重启后相对路径参数仍从用户启动 CLI 的位置解析.
+    if Command::new(&target).args(args).spawn().is_ok() {
         std::process::exit(0);
     }
 }

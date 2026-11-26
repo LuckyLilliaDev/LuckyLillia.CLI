@@ -8,7 +8,7 @@
 |----------|------|----------|
 | 任务管理器"进程"页名称列、文件属性的"文件说明" | PE 版本资源 `FileDescription` | `build.rs` 的 `res.set(...)` |
 | 任务管理器"详细信息"页名称列 | exe 文件名 | `[[bin]] name` + `util::normalize_process_name` 的自我改名 |
-| `--version` / `--help` 首行 | `src/main.rs` 里的硬编码字符串 | 同处 |
+| `--version` / `--help` 首行 | 代码中的品牌字符串和 Cargo 版本号 | `src/main.rs`（版本）/ `src/cli.rs` 的 `print_help`（帮助） |
 
 ## winres 的默认值会漏
 
@@ -60,3 +60,8 @@ python -c "d=open(r'target\release\LuckyLillia.exe','rb').read(); print(d.count(
 `util::normalize_process_name`（Windows only）把分发名改成 `LuckyLillia.exe` 并以新名字重启，
 细节见该函数的文档注释和 README。它改的是**文件名**，跟版本资源是两件事 —— 文件名对了，
 任务管理器"进程"页照样可能显示 `llbot-cli`，因为那一列读的是 `FileDescription`。
+
+`src/main.rs` 先解析命令行，帮助和版本在调用 `normalize_process_name` 前返回；参数解析失败也直接退出。
+因此这些操作不改名，正常运行和 `--update` 才会检查分发名。改名重启只替换可执行文件路径，
+保留原始参数和调用者的工作目录；不要将重启进程的 `current_dir` 改成 exe 目录，否则
+`--plugin-dir`、`--nativeqq-config`、`--qq-path` 等相对路径会指向不同位置。

@@ -1,6 +1,8 @@
 //! 更新检查和下载模块
 
+use serde::de::IgnoredAny;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::env::consts::{ARCH, OS};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
@@ -21,10 +23,43 @@ const NPM_REGISTRY_MIRRORS: &[&str] = &[
 
 const UPDATE_TIMEOUT_SECS: u64 = 15;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 300;
+const GRACEFUL_STOP_TIMEOUT_MS: u32 = 35_000;
 
-#[derive(Debug, Deserialize)]
+/// 内部环境变量：在 Windows 下拉起无控制台的辅助子进程向目标控制台发送 CTRL_C_EVENT，避免影响当前进程控制台。
+#[cfg(target_os = "windows")]
+pub const STOP_HELPER_ENV: &str = "LLBOT_CLI_INTERNAL_STOP_PID";
+
+#[cfg(target_os = "windows")]
+pub fn send_ctrl_c_helper(pid: u32) -> i32 {
+    use winapi::um::consoleapi::SetConsoleCtrlHandler;
+    use winapi::um::wincon::{AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, CTRL_C_EVENT};
+
+    unsafe {
+        // 先解除可能继承到的控制台，避免 AttachConsole 因已绑定控制台而返回 ERROR_ACCESS_DENIED。
+        FreeConsole();
+        if AttachConsole(pid) == 0 {
+            return 1;
+        }
+        SetConsoleCtrlHandler(None, 1);
+        let sent = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0;
+        thread::sleep(Duration::from_millis(200));
+        FreeConsole();
+        SetConsoleCtrlHandler(None, 0);
+        if sent { 0 } else { 1 }
+    }
+}
+
+#[derive(Debug)]
 struct NpmPackageInfo {
     version: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NpmPackument {
+    #[serde(rename = "dist-tags", default)]
+    dist_tags: HashMap<String, String>,
+    #[serde(default)]
+    versions: HashMap<String, IgnoredAny>,
 }
 
 #[derive(Debug)]
@@ -39,18 +74,16 @@ pub struct UpdateInfo {
 #[derive(Debug)]
 pub struct ComponentPackages {
     pub cli_package: String,
-    pub pmhq_package: String,
     pub llbot_package: String,
 }
 
 impl ComponentPackages {
     pub fn for_current_platform() -> Self {
         let (os_name, arch_name) = get_platform_info();
-        
+
         Self {
             cli_package: format!("llbot-cli-{}-{}", os_name, arch_name),
-            pmhq_package: format!("pmhq-dist-{}-{}", os_name, arch_name),
-            llbot_package: "llonebot-dist".to_string(),
+            llbot_package: "@luckylillia-dev/luckylillia".to_string(),
         }
     }
 }
@@ -62,74 +95,81 @@ fn get_platform_info() -> (&'static str, &'static str) {
         "macos" => "macos",
         _ => OS,
     };
-    
+
     let arch_name = match ARCH {
         "x86_64" => "x64",
         "aarch64" => "arm64",
         _ => ARCH,
     };
-    
+
     (os_name, arch_name)
 }
 
-fn fetch_package_info(package_name: &str) -> Result<NpmPackageInfo, String> {
-    let encoded_name = package_name.replace("/", "%2F");
-    
-    // 先尝试官方源
-    let url = format!("{}/{}/latest", NPM_OFFICIAL_REGISTRY, encoded_name);
-    match ureq::get(&url)
-        .timeout(Duration::from_secs(UPDATE_TIMEOUT_SECS))
-        .call()
-    {
-        Ok(resp) if resp.status() == 200 => {
-            if let Ok(info) = resp.into_json::<NpmPackageInfo>() {
-                return Ok(info);
-            }
-        }
-        _ => {}
+fn metadata_candidate_urls(registry: &str, package_name: &str) -> Vec<String> {
+    if package_name.starts_with('@') && package_name.contains('/') {
+        vec![
+            format!("{}/{}", registry, package_name.replace('/', "%2f")),
+            format!("{}/{}", registry, package_name),
+        ]
+    } else {
+        vec![format!("{}/{}", registry, package_name)]
     }
-    
-    // 官方源失败，并发尝试镜像源
-    let (tx, rx) = mpsc::channel();
-    
-    for mirror in NPM_REGISTRY_MIRRORS {
-        let tx = tx.clone();
-        let url = format!("{}/{}/latest", mirror, encoded_name);
-        thread::spawn(move || {
-            if let Ok(resp) = ureq::get(&url)
-                .timeout(Duration::from_secs(UPDATE_TIMEOUT_SECS))
-                .call()
-            {
-                if resp.status() == 200 {
-                    if let Ok(info) = resp.into_json::<NpmPackageInfo>() {
-                        let _ = tx.send(Some(info));
-                        return;
-                    }
+}
+
+fn fetch_packument(registry: &str, package_name: &str) -> Option<NpmPackument> {
+    for url in metadata_candidate_urls(registry, package_name) {
+        if let Ok(resp) = ureq::get(&url)
+            .set("Accept", "application/vnd.npm.install-v1+json")
+            .timeout(Duration::from_secs(UPDATE_TIMEOUT_SECS))
+            .call()
+        {
+            if resp.status() == 200 {
+                if let Ok(doc) = resp.into_json::<NpmPackument>() {
+                    return Some(doc);
                 }
             }
-            let _ = tx.send(None);
+        }
+    }
+    None
+}
+
+fn fetch_package_info(package_name: &str) -> Result<NpmPackageInfo, String> {
+    // 先尝试官方源
+    if let Some(version) = fetch_packument(NPM_OFFICIAL_REGISTRY, package_name)
+        .and_then(|doc| doc.dist_tags.get("latest").cloned())
+    {
+        return Ok(NpmPackageInfo { version });
+    }
+
+    // 官方源失败，并发尝试镜像源
+    let (tx, rx) = mpsc::channel();
+
+    for mirror in NPM_REGISTRY_MIRRORS {
+        let tx = tx.clone();
+        let mirror = mirror.to_string();
+        let pkg = package_name.to_string();
+        thread::spawn(move || {
+            let info = fetch_packument(&mirror, &pkg)
+                .and_then(|doc| doc.dist_tags.get("latest").cloned())
+                .map(|version| NpmPackageInfo { version });
+            let _ = tx.send(info);
         });
     }
-    
+
     drop(tx);
-    
+
     for result in rx {
         if let Some(info) = result {
             return Ok(info);
         }
     }
-    
+
     Err(format!("无法获取 {} 的包信息", package_name))
 }
 
 fn check_version_exists(package_name: &str, version: &str, registry: &str) -> bool {
-    let encoded_name = package_name.replace("/", "%2F");
-    let url = format!("{}/{}/{}", registry, encoded_name, version);
-    
-    ureq::get(&url)
-        .timeout(Duration::from_secs(UPDATE_TIMEOUT_SECS))
-        .call()
-        .map(|r| r.status() == 200)
+    fetch_packument(registry, package_name)
+        .map(|doc| doc.versions.contains_key(version))
         .unwrap_or(false)
 }
 
@@ -225,7 +265,6 @@ pub fn check_update(name: &str, package_name: &str, current_version: &str) -> Up
 
 pub fn get_local_version(exe_dir: &Path, component: &str) -> String {
     let package_json_path = match component {
-        "pmhq" => exe_dir.join("bin/pmhq/package.json"),
         "llbot" | "node" => exe_dir.join("bin/llbot/package.json"),
         _ => return "未知".to_string(),
     };
@@ -245,7 +284,7 @@ pub fn check_running_processes() -> Vec<(String, u32)> {
     let mut running = Vec::new();
     
     // CLI 自身可能叫 llbot.exe (旧分发名) 或品牌名, 两个都要认, 否则改名后检测不到在跑的实例.
-    let targets = ["llbot.exe", crate::util::BRAND_EXE_NAME, "pmhq.exe", "QQ.exe"];
+    let targets = ["llbot.exe", crate::util::BRAND_EXE_NAME];
     
     let output = Command::new("tasklist")
         .args(["/FO", "CSV", "/NH"])
@@ -285,7 +324,46 @@ pub fn check_running_processes() -> Vec<(String, u32)> {
 }
 
 #[cfg(target_os = "windows")]
+fn try_graceful_stop_windows(pid: u32) -> bool {
+    use std::os::windows::process::CommandExt;
+    use winapi::um::handleapi::CloseHandle;
+    use winapi::um::processthreadsapi::OpenProcess;
+    use winapi::um::synchapi::WaitForSingleObject;
+    use winapi::um::winbase::{DETACHED_PROCESS, WAIT_OBJECT_0};
+    use winapi::um::winnt::SYNCHRONIZE;
+
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+
+    // 先拿进程句柄再发 Ctrl+C：避免权限不足误判为已退出，也防止等待期间 PID 复用。
+    let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+
+    let status = Command::new(exe)
+        .env(STOP_HELPER_ENV, pid.to_string())
+        .creation_flags(DETACHED_PROCESS)
+        .status();
+    if !matches!(status, Ok(s) if s.success()) {
+        unsafe { CloseHandle(handle) };
+        return false;
+    }
+
+    unsafe {
+        let waited = WaitForSingleObject(handle, GRACEFUL_STOP_TIMEOUT_MS);
+        CloseHandle(handle);
+        waited == WAIT_OBJECT_0
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn kill_process(pid: u32) -> Result<(), String> {
+    if try_graceful_stop_windows(pid) {
+        return Ok(());
+    }
+
     fn decode_taskkill_output(bytes: &[u8]) -> String {
         use std::ptr;
         use winapi::um::stringapiset::MultiByteToWideChar;
@@ -360,8 +438,28 @@ pub fn kill_process(pid: u32) -> Result<(), String> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn kill_process(pid: u32) -> bool {
+    let pid_str = pid.to_string();
+    // 先发 SIGTERM 等待管理器优雅停止所有实例，超时后再 SIGKILL
+    if Command::new("kill")
+        .args(["-TERM", &pid_str])
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        let deadline = std::time::Instant::now() + Duration::from_millis(GRACEFUL_STOP_TIMEOUT_MS as u64);
+        while std::time::Instant::now() < deadline {
+            let alive = Command::new("kill")
+                .args(["-0", &pid_str])
+                .output()
+                .is_ok_and(|o| o.status.success());
+            if !alive {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+
     Command::new("kill")
-        .args(["-9", &pid.to_string()])
+        .args(["-9", &pid_str])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -464,23 +562,13 @@ pub fn prompt_yes_no(prompt: &str) -> bool {
     false
 }
 
-/// 启动时自动补齐必要组件（pmhq / llbot）。
+/// 启动时自动补齐 LLBot 组件。
 ///
 /// - 仅在检测到缺失时才会联网下载
 /// - 不做交互式确认
-/// - headless 模式不需要 pmhq (LLBot 直连 QQ 协议), 跳过其下载
-pub fn ensure_required_components(exe_dir: &Path, headless: bool) -> Result<(), String> {
+pub fn ensure_required_components(exe_dir: &Path) -> Result<(), String> {
     let packages = ComponentPackages::for_current_platform();
     let mut changed = false;
-
-    // pmhq (仅非 headless 需要)
-    if !headless && util::find_pmhq_exe(exe_dir).is_none() {
-        println!("检测到 PMHQ 未安装，正在自动下载...");
-        let info = fetch_package_info(&packages.pmhq_package)?;
-        let url = get_tarball_url(&packages.pmhq_package, &info.version);
-        download_and_extract(&url, &exe_dir.join("bin/pmhq"))?;
-        changed = true;
-    }
 
     // llbot（node + llbot.js）
     let llbot_dir = exe_dir.join("bin/llbot");
@@ -510,24 +598,21 @@ pub fn run_update(exe_dir: &Path) {
     
     let packages = ComponentPackages::for_current_platform();
     let cli_version = env!("CARGO_PKG_VERSION");
-    let pmhq_version = get_local_version(exe_dir, "pmhq");
     let llbot_version = get_local_version(exe_dir, "llbot");
     
     println!("检查更新中...");
     println!();
     
     let cli_update = check_update("LLBot CLI", &packages.cli_package, cli_version);
-    let pmhq_update = check_update("PMHQ", &packages.pmhq_package, &pmhq_version);
     let llbot_update = check_update("LLBot", &packages.llbot_package, &llbot_version);
     
     println!("组件          当前版本        最新版本        状态");
     println!("----          --------        --------        ----");
     print_update_row(&cli_update);
-    print_update_row(&pmhq_update);
     print_update_row(&llbot_update);
     println!();
     
-    let updates: Vec<&UpdateInfo> = [&cli_update, &pmhq_update, &llbot_update]
+    let updates: Vec<&UpdateInfo> = [&cli_update, &llbot_update]
         .into_iter()
         .filter(|u| u.has_update && u.tarball_url.is_some())
         .collect();
@@ -587,7 +672,6 @@ pub fn run_update(exe_dir: &Path) {
         }
         
         let target_dir = match update.name.as_str() {
-            "PMHQ" => exe_dir.join("bin/pmhq"),
             "LLBot" => exe_dir.join("bin/llbot"),
             _ => continue,
         };
@@ -719,7 +803,7 @@ echo.
 echo Update failed.
 echo Tips:
 echo   1) Run as Administrator
-echo   2) Make sure llbot/pmhq/QQ are stopped
+echo   2) Make sure other LLBot CLI instances are stopped
 echo   3) Avoid protected install locations
 echo.
 echo Press any key to close this window...
@@ -825,10 +909,10 @@ fn find_exe_in_dir(dir: &Path) -> Option<std::path::PathBuf> {
     None
 }
 
-/// 获取 llonebot-node 包名
+/// 获取 @luckylillia-dev/node 包名
 fn get_node_package_name() -> String {
     let (os_name, arch_name) = get_platform_info();
-    format!("llonebot-node-{}-{}", os_name, arch_name)
+    format!("@luckylillia-dev/node-{}-{}", os_name, arch_name)
 }
 
 /// 下载并安装 Node.js（从 npm registry）
@@ -903,4 +987,31 @@ fn download_node_from_npm(url: &str, llbot_dir: &Path) -> Result<std::path::Path
     }
 
     Err("npm 包中未找到 node 可执行文件".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_scoped_luckylillia_packages() {
+        let packages = ComponentPackages::for_current_platform();
+        assert_eq!(packages.llbot_package, "@luckylillia-dev/luckylillia");
+        assert!(get_node_package_name().starts_with("@luckylillia-dev/node-"));
+    }
+
+    #[test]
+    fn builds_candidate_urls_for_scoped_and_unscoped_packages() {
+        assert_eq!(
+            metadata_candidate_urls("https://registry.npmjs.org", "@luckylillia-dev/luckylillia"),
+            vec![
+                "https://registry.npmjs.org/@luckylillia-dev%2fluckylillia",
+                "https://registry.npmjs.org/@luckylillia-dev/luckylillia",
+            ]
+        );
+        assert_eq!(
+            metadata_candidate_urls("https://registry.npmjs.org", "llbot-cli-win-x64"),
+            vec!["https://registry.npmjs.org/llbot-cli-win-x64"]
+        );
+    }
 }
