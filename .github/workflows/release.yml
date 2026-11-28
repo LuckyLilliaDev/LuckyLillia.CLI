@@ -28,7 +28,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             artifact: LuckyLillia
             npm_pkg: llbot-cli-linux-arm64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             artifact: LuckyLillia
             npm_pkg: llbot-cli-darwin-arm64
