@@ -18,11 +18,11 @@ rmdir /s /q %PKG_DIR% 2>nul
 mkdir %PKG_DIR%
 rem npm package keeps the llbot.exe name: older released CLIs look for it on --update
 copy target\release\LuckyLillia.exe %PKG_DIR%\llbot.exe
-echo {"name": "llbot-cli-win-x64", "version": "%VERSION%", "description": "LLBot CLI launcher for Windows x64"} > %PKG_DIR%\package.json
+echo {"name": "@luckylillia-dev/cli-win-x64", "version": "%VERSION%", "description": "LuckyLillia CLI for Windows x64"} > %PKG_DIR%\package.json
 
 cd target\release
-tar -czf llbot-cli-win-x64.tgz package
+tar -czf cli-win-x64.tgz package
 npm login
-npm publish llbot-cli-win-x64.tgz --access public
+npm publish cli-win-x64.tgz --access public
 
 echo Done!

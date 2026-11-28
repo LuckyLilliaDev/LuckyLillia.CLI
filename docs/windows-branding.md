@@ -22,11 +22,12 @@
 
 - winres 只从 package name 取两个字段，`InternalName` / `OriginalFilename` 仍要显式设，等于两处都得动
 - 显式 set 不依赖 winres 的默认行为，以后谁动了 package name 也不会悄悄改掉任务管理器里的显示
-- package name 和 npm 包名 `llbot-cli-<os>-<arch>` 现在是对齐的，而 npm 包名**不能改**
-  （已发布旧版本的 `--update` 认它，见 `src/updater.rs` 的 `cli_package`）
+- npm 包名和 Cargo package name 无关：CLI 从 `@luckylillia-dev/cli-<os>-<arch>` 更新（`src/updater.rs` 的
+  `cli_package`）。2.1.5 及之前的版本从 `llbot-cli-<os>-<arch>` 更新，所以 `release.yml` 每次发版也发一份到旧包名，
+  让它们先更新到会改用新包名的版本
 
-`src/updater.rs` 里的 `llbot-cli-*` 字符串是 npm 包名和临时目录名，与显示无关，不要跟着改。
-CI 里的 `llbot-cli-*`（`release.yml` 的 `npm_pkg` / artifact 名）同理，也不读 Cargo package name。
+`src/updater.rs` 里的 `llbot-cli-*` 字符串是临时目录名，CI 里的 `llbot-cli-*`（`release.yml` 的 `npm_pkg` /
+artifact 名）是构建产物名，都与显示无关，也不读 Cargo package name。
 
 ## 排查陷阱: 任务管理器按路径缓存显示名
 
