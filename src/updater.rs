@@ -82,7 +82,8 @@ impl ComponentPackages {
         let (os_name, arch_name) = get_platform_info();
 
         Self {
-            cli_package: format!("llbot-cli-{}-{}", os_name, arch_name),
+            // Released until 2.1.6 as llbot-cli-<os>-<arch> too, which CLIs before 2.1.6 update from
+            cli_package: format!("@luckylillia-dev/cli-{}-{}", os_name, arch_name),
             llbot_package: "@luckylillia-dev/luckylillia".to_string(),
         }
     }
@@ -997,6 +998,7 @@ mod tests {
     fn uses_scoped_luckylillia_packages() {
         let packages = ComponentPackages::for_current_platform();
         assert_eq!(packages.llbot_package, "@luckylillia-dev/luckylillia");
+        assert!(packages.cli_package.starts_with("@luckylillia-dev/cli-"));
         assert!(get_node_package_name().starts_with("@luckylillia-dev/node-"));
     }
 

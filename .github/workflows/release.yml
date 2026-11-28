@@ -115,42 +115,29 @@ jobs:
         if: github.event_name == 'push'
         run: npm install -g npm@latest
 
-      # npm trusted publishing (OIDC): each llbot-cli-* package trusts this repository's release.yml
+      # npm trusted publishing (OIDC): each package trusts this repository's release.yml
       - name: Publish npm packages
         if: github.event_name == 'push'
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          # npm 包内仍叫 llbot(.exe): 已发布旧版 CLI 的 --update 只认这个名字, 改了会断自更新链
-          
-          REPO='{"type":"git","url":"git+https://github.com/LuckyLilliaDev/LuckyLillia.CLI.git"}'
-          
-          # win-x64
-          mkdir -p package
-          cp artifacts/llbot-cli-win-x64/LuckyLillia.exe package/llbot.exe
-          echo '{"name":"llbot-cli-win-x64","version":"'$VERSION'","description":"LLBot CLI for Windows x64","repository":'"$REPO"'}' > package/package.json
-          tar -czf llbot-cli-win-x64.tgz package
-          npm publish llbot-cli-win-x64.tgz --provenance --access public
-          rm -rf package
-          
-          # linux-x64
-          mkdir -p package
-          cp artifacts/llbot-cli-linux-x64/LuckyLillia package/llbot
-          echo '{"name":"llbot-cli-linux-x64","version":"'$VERSION'","description":"LLBot CLI for Linux x64","repository":'"$REPO"'}' > package/package.json
-          tar -czf llbot-cli-linux-x64.tgz package
-          npm publish llbot-cli-linux-x64.tgz --provenance --access public
-          rm -rf package
-          
-          # linux-arm64
-          mkdir -p package
-          cp artifacts/llbot-cli-linux-arm64/LuckyLillia package/llbot
-          echo '{"name":"llbot-cli-linux-arm64","version":"'$VERSION'","description":"LLBot CLI for Linux arm64","repository":'"$REPO"'}' > package/package.json
-          tar -czf llbot-cli-linux-arm64.tgz package
-          npm publish llbot-cli-linux-arm64.tgz --provenance --access public
-          rm -rf package
-          
-          # darwin-arm64
-          mkdir -p package
-          cp artifacts/llbot-cli-darwin-arm64/LuckyLillia package/llbot
-          echo '{"name":"llbot-cli-macos-arm64","version":"'$VERSION'","description":"LLBot CLI for macOS arm64","repository":'"$REPO"'}' > package/package.json
-          tar -czf llbot-cli-darwin-arm64.tgz package
-          npm publish llbot-cli-darwin-arm64.tgz --provenance --access public
+          export VERSION="${GITHUB_REF_NAME#v}"
+          # @luckylillia-dev/cli-<platform> first. llbot-cli-<platform> is what CLIs before 2.1.6 update from: it gets
+          # the release too, so they reach a CLI that updates from the new names
+          # The binary is called llbot(.exe) in the package: the released CLIs' --update looks for that name
+          for name in @luckylillia-dev/cli llbot-cli; do
+            for platform in win-x64 linux-x64 linux-arm64 macos-arm64; do
+              case $platform in
+                win-x64) artifact=llbot-cli-win-x64; source=LuckyLillia.exe; binary=llbot.exe; label="Windows x64" ;;
+                linux-x64) artifact=llbot-cli-linux-x64; source=LuckyLillia; binary=llbot; label="Linux x64" ;;
+                linux-arm64) artifact=llbot-cli-linux-arm64; source=LuckyLillia; binary=llbot; label="Linux arm64" ;;
+                macos-arm64) artifact=llbot-cli-darwin-arm64; source=LuckyLillia; binary=llbot; label="macOS arm64" ;;
+              esac
+              rm -rf package && mkdir package
+              cp "artifacts/$artifact/$source" "package/$binary"
+              NAME="$name-$platform" DESCRIPTION="LuckyLillia CLI for $label" node -e '
+                const { NAME: name, VERSION: version, DESCRIPTION: description } = process.env
+                const repository = { type: "git", url: "git+https://github.com/LuckyLilliaDev/LuckyLillia.CLI.git" }
+                require("fs").writeFileSync("package/package.json", JSON.stringify({ name, version, description, repository }, null, 2) + "\n")'
+              tar -czf cli.tgz package
+              npm publish cli.tgz --provenance --access public
+            done
+          done
