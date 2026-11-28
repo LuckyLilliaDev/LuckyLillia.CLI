@@ -120,24 +120,20 @@ jobs:
         if: github.event_name == 'push'
         run: |
           export VERSION="${GITHUB_REF_NAME#v}"
-          # @luckylillia-dev/cli-<platform> first. llbot-cli-<platform> is what CLIs before 2.1.6 update from: it gets
-          # the release too, so they reach a CLI that updates from the new names
-          # The binary is called llbot(.exe) in the package: the released CLIs' --update looks for that name
-          for name in @luckylillia-dev/cli llbot-cli; do
-            for platform in win-x64 linux-x64 linux-arm64 macos-arm64; do
-              case $platform in
-                win-x64) artifact=llbot-cli-win-x64; source=LuckyLillia.exe; binary=llbot.exe; label="Windows x64" ;;
-                linux-x64) artifact=llbot-cli-linux-x64; source=LuckyLillia; binary=llbot; label="Linux x64" ;;
-                linux-arm64) artifact=llbot-cli-linux-arm64; source=LuckyLillia; binary=llbot; label="Linux arm64" ;;
-                macos-arm64) artifact=llbot-cli-darwin-arm64; source=LuckyLillia; binary=llbot; label="macOS arm64" ;;
-              esac
-              rm -rf package && mkdir package
-              cp "artifacts/$artifact/$source" "package/$binary"
-              NAME="$name-$platform" DESCRIPTION="LuckyLillia CLI for $label" node -e '
-                const { NAME: name, VERSION: version, DESCRIPTION: description } = process.env
-                const repository = { type: "git", url: "git+https://github.com/LuckyLilliaDev/LuckyLillia.CLI.git" }
-                require("fs").writeFileSync("package/package.json", JSON.stringify({ name, version, description, repository }, null, 2) + "\n")'
-              tar -czf cli.tgz package
-              npm publish cli.tgz --provenance --access public
-            done
+          # The binary is called llbot(.exe) in the package: the CLI's --update looks for that name
+          for platform in win-x64 linux-x64 linux-arm64 macos-arm64; do
+            case $platform in
+              win-x64) artifact=llbot-cli-win-x64; source=LuckyLillia.exe; binary=llbot.exe; label="Windows x64" ;;
+              linux-x64) artifact=llbot-cli-linux-x64; source=LuckyLillia; binary=llbot; label="Linux x64" ;;
+              linux-arm64) artifact=llbot-cli-linux-arm64; source=LuckyLillia; binary=llbot; label="Linux arm64" ;;
+              macos-arm64) artifact=llbot-cli-darwin-arm64; source=LuckyLillia; binary=llbot; label="macOS arm64" ;;
+            esac
+            rm -rf package && mkdir package
+            cp "artifacts/$artifact/$source" "package/$binary"
+            NAME="@luckylillia-dev/cli-$platform" DESCRIPTION="LuckyLillia CLI for $label" node -e '
+              const { NAME: name, VERSION: version, DESCRIPTION: description } = process.env
+              const repository = { type: "git", url: "git+https://github.com/LuckyLilliaDev/LuckyLillia.CLI.git" }
+              require("fs").writeFileSync("package/package.json", JSON.stringify({ name, version, description, repository }, null, 2) + "\n")'
+            tar -czf cli.tgz package
+            npm publish cli.tgz --provenance --access public
           done

@@ -82,7 +82,7 @@ impl ComponentPackages {
         let (os_name, arch_name) = get_platform_info();
 
         Self {
-            // Released until 2.1.6 as llbot-cli-<os>-<arch> too, which CLIs before 2.1.6 update from
+            // CLIs before 2.1.6 update from llbot-cli-<os>-<arch>, which is no longer released
             cli_package: format!("@luckylillia-dev/cli-{}-{}", os_name, arch_name),
             llbot_package: "@luckylillia-dev/luckylillia".to_string(),
         }
