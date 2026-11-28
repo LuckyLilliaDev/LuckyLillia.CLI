@@ -115,15 +115,14 @@ jobs:
         if: github.event_name == 'push'
         run: npm install -g npm@latest
 
+      # npm trusted publishing (OIDC): each llbot-cli-* package trusts this repository's release.yml
       - name: Publish npm packages
         if: github.event_name == 'push'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           # npm 包内仍叫 llbot(.exe): 已发布旧版 CLI 的 --update 只认这个名字, 改了会断自更新链
           
-          REPO='{"type":"git","url":"https://github.com/LLOneBot/LuckyLillia.CLI"}'
+          REPO='{"type":"git","url":"git+https://github.com/LuckyLilliaDev/LuckyLillia.CLI.git"}'
           
           # win-x64
           mkdir -p package
