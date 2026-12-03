@@ -33,7 +33,7 @@ NTQQ 协议需要 Auth Token（[获取](https://auth.luckylillia.com)），任�
 | NativeQQ | `--ntqq-mode=native` | 桥接已安装的官方 QQ 客户端（需自行安装 QQ） |
 | 纯协议 | `--ntqq-mode=direct` | 不需要 QQ 客户端 |
 
-不指定时使用插件中保存的设置，默认 NativeQQ。
+不指定时使用插件中保存的设置，默认纯协议。
 
 ## 参数
 
