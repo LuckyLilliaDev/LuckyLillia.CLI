@@ -83,15 +83,53 @@ jobs:
 
       - name: Prepare release files
         run: |
-          mkdir -p release
-          cp artifacts/llbot-cli-win-x64/LuckyLillia.exe release/LuckyLillia-win-x64.exe
-          cp artifacts/llbot-cli-linux-x64/LuckyLillia release/LuckyLillia-linux-x64
-          cp artifacts/llbot-cli-linux-arm64/LuckyLillia release/LuckyLillia-linux-arm64
-          cp artifacts/llbot-cli-darwin-arm64/LuckyLillia release/LuckyLillia-macos-arm64
-          chmod +x release/LuckyLillia-linux-x64 release/LuckyLillia-linux-arm64 release/LuckyLillia-macos-arm64
-          # The start scripts of the release packages; LuckyLillia.Bot's publish workflow downloads them as LuckyLillia.sh / LuckyLillia.cmd
-          cp scripts/start-linux.sh scripts/start-mac.sh scripts/start-win.cmd release/
-          chmod +x release/start-linux.sh release/start-mac.sh
+          if ! command -v zip >/dev/null 2>&1 || ! command -v zipinfo >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y zip unzip
+          fi
+
+          rm -rf staging release
+          mkdir -p staging release
+          RELEASE_DIR="$(pwd)/release"
+
+          gen_rand_bin() {
+            local hex
+            hex="$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+            [ "${#hex}" -eq 8 ] || { echo "Failed to generate random binary name" >&2; exit 1; }
+            printf 'c%s' "$hex"
+          }
+
+          # Windows x64: LuckyLillia.cmd + bin/<random>.exe
+          mkdir -p staging/win-x64/bin
+          RAND_BIN="$(gen_rand_bin).exe"
+          cp scripts/start-win.cmd staging/win-x64/LuckyLillia.cmd
+          cp artifacts/llbot-cli-win-x64/LuckyLillia.exe "staging/win-x64/bin/$RAND_BIN"
+          (cd staging/win-x64 && zip -r "$RELEASE_DIR/LuckyLillia-win-x64.zip" LuckyLillia.cmd bin)
+          zipinfo -1 "$RELEASE_DIR/LuckyLillia-win-x64.zip" LuckyLillia.cmd "bin/$RAND_BIN" | awk 'END { if (NR != 2) { print "LuckyLillia.cmd or CLI binary missing"; exit 1 } }'
+
+          # Linux x64 / arm64: LuckyLillia.sh + bin/<random>
+          for arch in x64 arm64; do
+            stage="staging/linux-$arch"
+            out="$RELEASE_DIR/LuckyLillia-linux-$arch.zip"
+            mkdir -p "$stage/bin"
+            RAND_BIN="$(gen_rand_bin)"
+            cp scripts/start-linux.sh "$stage/LuckyLillia.sh"
+            cp "artifacts/llbot-cli-linux-$arch/LuckyLillia" "$stage/bin/$RAND_BIN"
+            chmod +x "$stage/LuckyLillia.sh" "$stage/bin/$RAND_BIN"
+            (cd "$stage" && zip -r "$out" LuckyLillia.sh bin)
+            # LuckyLillia.sh and the launcher binary in bin/ must stay executable once unpacked
+            zipinfo "$out" LuckyLillia.sh "bin/$RAND_BIN" | awk '$1 !~ /^-rwx/ { print "not executable: " $NF; bad = 1 } END { if (NR != 2) { print "LuckyLillia.sh or CLI binary missing"; bad = 1 }; exit bad }'
+          done
+
+          # macOS arm64: LuckyLillia.sh + bin/<random>
+          mkdir -p staging/macos-arm64/bin
+          RAND_BIN="$(gen_rand_bin)"
+          cp scripts/start-mac.sh staging/macos-arm64/LuckyLillia.sh
+          cp artifacts/llbot-cli-darwin-arm64/LuckyLillia "staging/macos-arm64/bin/$RAND_BIN"
+          chmod +x staging/macos-arm64/LuckyLillia.sh "staging/macos-arm64/bin/$RAND_BIN"
+          (cd staging/macos-arm64 && tar -cJvf "$RELEASE_DIR/LuckyLillia-macos-arm64.tar.xz" LuckyLillia.sh bin)
+          # LuckyLillia.sh (removes the quarantine flag) and the launcher binary in bin/ must stay executable once unpacked
+          tar -tvJf "$RELEASE_DIR/LuckyLillia-macos-arm64.tar.xz" LuckyLillia.sh "bin/$RAND_BIN" | awk '$1 !~ /^-rwx/ { print "not executable: " $NF; bad = 1 } END { if (NR != 2) { print "LuckyLillia.sh or CLI binary missing"; bad = 1 }; exit bad }'
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

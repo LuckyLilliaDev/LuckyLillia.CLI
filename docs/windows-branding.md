@@ -61,9 +61,9 @@ python -c "d=open(r'target\release\LuckyLillia.exe','rb').read(); print(d.count(
 
 全平台 CLI 发行包都在 CI 打包阶段直接生成随机文件名放入 `bin/`，根目录保留统一入口脚本，CLI 本体不再内置运行时改名逻辑：
 
-- Windows：`LuckyLillia.cmd`（源码 `scripts/start-win.cmd`）+ `bin/<random>.exe`
-- Linux：`LuckyLillia.sh`（源码 `scripts/start-linux.sh`）+ `bin/<random>`
-- macOS：`LuckyLillia.sh`（源码 `scripts/start-mac.sh`）+ `bin/<random>`
+- Windows（`LuckyLillia-win-x64.zip`）：`LuckyLillia.cmd`（源码 `scripts/start-win.cmd`）+ `bin/<random>.exe`
+- Linux（`LuckyLillia-linux-x64.zip` / `LuckyLillia-linux-arm64.zip`）：`LuckyLillia.sh`（源码 `scripts/start-linux.sh`）+ `bin/<random>`
+- macOS（`LuckyLillia-macos-arm64.tar.xz`）：`LuckyLillia.sh`（源码 `scripts/start-mac.sh`）+ `bin/<random>`
 
 进程启动后：
 

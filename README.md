@@ -5,7 +5,7 @@ LuckyLillia Bot 的命令行启动器。首次运行会自动下载 Node.js 和 
 ## 快速开始
 
 ```bash
-./LuckyLillia                    # Windows: LuckyLillia.exe
+./LuckyLillia.sh                 # Windows: LuckyLillia.cmd
 ```
 
 启动后打开 WebUI（默认端口 3080）进行设置。
@@ -13,7 +13,7 @@ LuckyLillia Bot 的命令行启动器。首次运行会自动下载 Node.js 和 
 登录 QQ 账号需要 **NTQQ 协议**插件，在 WebUI →「插件」里安装，或启动时安装：
 
 ```bash
-./LuckyLillia --plugin @luckylillia-dev/plugin-nt-protocol
+./LuckyLillia.sh --plugin @luckylillia-dev/plugin-nt-protocol
 ```
 
 只用 QQ 官方机器人（AppID 登录）时不需要。
@@ -76,25 +76,27 @@ NTQQ 协议插件的参数：
 
 ```bash
 # 第一次启动：安装 NTQQ 协议插件，纯协议登录
-./LuckyLillia --plugin @luckylillia-dev/plugin-nt-protocol --ntqq-mode=direct --ntqq-account=123456789
+./LuckyLillia.sh --plugin @luckylillia-dev/plugin-nt-protocol --ntqq-mode=direct --ntqq-account=123456789
 
 # NativeQQ 登录（Linux）
-./LuckyLillia --ntqq-mode=native --ntqq-qq-path=/opt/QQ/qq --ntqq-account=123456789
+./LuckyLillia.sh --headed --ntqq-qq-path=/opt/QQ/qq --ntqq-account=123456789
 
 # 再开一个实例
-./LuckyLillia --instance=second --webui-port=3081
+./LuckyLillia.sh --instance=second --webui-port=3081
 ```
 
 ## 目录
 
 ```
-LuckyLillia(.exe)
-bin/llbot/
-  llbot.js
-  data/
-    instances/     # 各实例的配置
-    plugins/       # 已安装的插件
-    plugin-data/   # 插件数据（含 NTQQ 协议的 auth_token.txt）
+LuckyLillia.cmd / LuckyLillia.sh
+bin/
+  <random>(.exe)   # CLI 启动器本体
+  llbot/
+    llbot.js
+    data/
+      instances/     # 各实例的配置
+      plugins/       # 已安装的插件
+      plugin-data/   # 插件数据（含 NTQQ 协议的 auth_token.txt）
 ```
 
 ## 支持平台
