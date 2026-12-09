@@ -6,8 +6,8 @@
 
 | 显示位置 | 来源 | 在哪里改 |
 |----------|------|----------|
-| 任务管理器"进程"页名称列、文件属性的"文件说明" | PE 版本资源 `FileDescription` | `build.rs` 的 `res.set(...)` |
-| 任务管理器"详细信息"页名称列 | exe 文件名 | `[[bin]] name` + `util::normalize_process_name` 的自我改名 |
+| 任务管理器"进程"页名称列、文件属性的"文件说明" | PE 版本资源 `FileDescription`（为空时任务管理器自动回退显示当前 exe 文件名） | `build.rs` 的 `res.set(...)`（已全部显式置空） |
+| 任务管理器"详细信息"页名称列 | exe 文件名 | CI 打包阶段生成随机名放进 `bin/<random>.exe`（外层由 `LuckyLillia.cmd` 调用） |
 | `--version` / `--help` 首行 | 代码中的品牌字符串和 Cargo 版本号 | `src/main.rs`（版本）/ `src/cli.rs` 的 `print_help`（帮助） |
 
 ## winres 的默认值会漏
@@ -15,8 +15,10 @@
 `winres::WindowsResource::new()` 默认用 **Cargo package name**（`llbot-cli`）填 `FileDescription` 和
 `ProductName`，不是用 `description` 字段；`InternalName` / `OriginalFilename` 它**留空**。
 
-所以 2.1.3 及之前的产物在任务管理器里显示 `llbot-cli`，哪怕文件名已经被改成 `LuckyLillia.exe`。
-`build.rs` 现在四个字段全部显式设成品牌名。
+所以如果不显式覆盖，哪怕 exe 已经随机命名，任务管理器和 `GetFileVersionInfo` 仍会暴露 `llbot-cli`。
+`build.rs` 现在将 `ProductName` / `FileDescription` / `InternalName` / `OriginalFilename` / `CompanyName` /
+`Comments` / `LegalCopyright` 全部显式设为空字符串，并在 Release 传入 `/DEBUG:NONE` 去除 `RSDS` PDB 调试路径，
+使 PE 版本资源和任务管理器显示名全部跟随 `bin/<random>.exe` 的随机文件名。
 
 不靠改 `[package] name` 解决的原因：
 
@@ -55,13 +57,16 @@ python -c "d=open(r'target\release\LuckyLillia.exe','rb').read(); print(d.count(
 （`HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache`，
 里面只有已不存在的 `llbot.exe` 路径的残留条目）。
 
-## exe 自我改名
+## CLI 随机文件名布局与自更新
 
-`util::normalize_process_name`（Windows only）把分发名改成 `LuckyLillia.exe` 并以新名字重启，
-细节见该函数的文档注释和 README。它改的是**文件名**，跟版本资源是两件事 —— 文件名对了，
-任务管理器"进程"页照样可能显示 `llbot-cli`，因为那一列读的是 `FileDescription`。
+全平台 CLI 发行包都在 CI 打包阶段直接生成随机文件名放入 `bin/`，根目录保留统一入口脚本，CLI 本体不再内置运行时改名逻辑：
 
-`src/main.rs` 先解析命令行，帮助和版本在调用 `normalize_process_name` 前返回；参数解析失败也直接退出。
-因此这些操作不改名，正常运行和 `--update` 才会检查分发名。改名重启只替换可执行文件路径，
-保留原始参数和调用者的工作目录；不要将重启进程的 `current_dir` 改成 exe 目录，否则
-`--plugin-dir`、`--ntqq-qq-path` 等相对路径会指向不同位置。
+- Windows：`LuckyLillia.cmd`（源码 `scripts/start-win.cmd`）+ `bin/<random>.exe`
+- Linux：`LuckyLillia.sh`（源码 `scripts/start-linux.sh`）+ `bin/<random>`
+- macOS：`LuckyLillia.sh`（源码 `scripts/start-mac.sh`）+ `bin/<random>`
+
+进程启动后：
+
+- `util::resolve_app_root` 识别 `<root>/bin/`（同级存在 `llbot/` 子目录）并将 `<root>` 作为应用根目录，同时**不修改调用者的当前工作目录**（保证 `--plugin-dir` 等相对路径参数语义不变）；
+- Windows 下在 `--help` / `--version` 之外调用 `util::clear_console_title` 将控制台窗口标题设为空白；
+- 执行 `--update` 时，Windows 通过 `updater::check_running_processes` 按映像路径扫描 `<root>\bin\` 识别所有随机名运行实例，`self_update` 直接原地覆盖 `current_exe`（`<root>/bin/<random>`），保留原随机文件名并把备份放在 `bin/` 内。

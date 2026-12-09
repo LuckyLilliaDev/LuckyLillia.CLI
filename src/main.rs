@@ -30,7 +30,7 @@ fn main() {
 
     let exe_dir = env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .map(|p| util::resolve_app_root(&p))
         .unwrap_or_else(|| PathBuf::from("."));
 
     let args: Vec<String> = env::args().skip(1).collect();
@@ -56,9 +56,9 @@ fn main() {
         _ => {}
     }
 
-    // 分发名 (llbot.exe / llbot-win-x64.exe ...) 统一改成品牌名后以新名字重启; 命中才动, 失败按原名继续.
+    // CLI 二进制的随机名由 CI 打包时直接放入 bin/，本体不做运行时改名；Windows 下仅清空控制台窗口标题。
     #[cfg(target_os = "windows")]
-    util::normalize_process_name(&args);
+    util::clear_console_title();
 
     // --update 检查并执行更新
     if parsed.action == cli::Action::Update {

@@ -100,51 +100,98 @@ pub fn wait_exit(code: i32) -> ! {
     std::process::exit(code);
 }
 
-/// 归一化后的进程名 (品牌名), 与 Desktop 一致; 任务管理器/自启项显示品牌名而非 llbot.
+/// 根据当前可执行文件路径推导应用根目录（全平台通用）：
+/// 发行包把随机名 CLI 可执行文件放在 `<root>/bin/` 下、外层保留 `LuckyLillia.cmd` / `LuckyLillia.sh`。
+/// 当二进制位于 `bin/` 且同级存在 `llbot/` 子目录（即 `<root>/bin/llbot`）时返回 `<root>`，
+/// 否则原样返回 `exe_path.parent()`（兼容根目录直接运行旧版或开发目录）。
+pub fn resolve_app_root(exe_path: &Path) -> PathBuf {
+    let Some(exe_dir) = exe_path.parent() else {
+        return PathBuf::from(".");
+    };
+    let is_bin_dir = exe_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("bin"));
+    if !is_bin_dir {
+        return exe_dir.to_path_buf();
+    }
+    let Some(parent) = exe_dir.parent() else {
+        return exe_dir.to_path_buf();
+    };
+    if exe_dir.join("llbot").is_dir() {
+        return parent.to_path_buf();
+    }
+    exe_dir.to_path_buf()
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub fn paths_equal(left: &Path, right: &Path) -> bool {
+    fn normalize(p: &Path) -> String {
+        let raw = p.to_string_lossy();
+        let trimmed = raw
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&raw)
+            .replace('/', "\\");
+        trimmed.trim_end_matches('\\').to_ascii_lowercase()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        normalize(left) == normalize(right)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = normalize;
+        left == right
+    }
+}
+
+/// Windows 下将控制台窗口标题设为空白，避免默认标题暴露 exe 路径或品牌字样。
 #[cfg(target_os = "windows")]
-pub const BRAND_EXE_NAME: &str = "LuckyLillia.exe";
+pub fn clear_console_title() {
+    use winapi::um::wincon::SetConsoleTitleW;
 
-/// Windows 下把进程名统一成 [`BRAND_EXE_NAME`]: 运行中的 exe 允许 rename (不允许 delete),
-/// 同卷改名只改元数据、不中断当前执行; 改完以新名字重启、原进程退出.
-/// 仅认我们自己的分发名 (旧 llbot*.exe / release 的 LuckyLillia-win-x64.exe 之类),
-/// 用户自行改成别的名字不动. 已是品牌名时直接返回 -- 该判断同时是防重启死循环的闸.
-/// 任何一步失败都静默回退、按原名继续启动, 不阻断.
-#[cfg(target_os = "windows")]
-pub fn normalize_process_name(args: &[String]) {
-    let exe_path = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(_) => return,
-    };
-    let dir = match exe_path.parent() {
-        Some(d) => d,
-        None => return,
-    };
-    let cur_name = match exe_path.file_name().and_then(|n| n.to_str()) {
-        Some(n) => n,
-        None => return,
-    };
-    if cur_name.eq_ignore_ascii_case(BRAND_EXE_NAME) {
-        return;
+    let empty: [u16; 1] = [0];
+    unsafe {
+        let _ = SetConsoleTitleW(empty.as_ptr());
     }
-    let lower = cur_name.to_ascii_lowercase();
-    if !(lower.contains("llbot") || lower.contains("luckylillia")) {
-        return;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("llbot-cli-util-{}-{}", tag, nanos));
+        fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
-    let target = dir.join(BRAND_EXE_NAME);
-    // 目标已存在 (上次改名残留): 未被占用才删; 删不掉多半是另一实例在跑, 放弃改名.
-    if target.exists() && std::fs::remove_file(&target).is_err() {
-        return;
-    }
-    // 改名失败 (如装在 Program Files 且非管理员, 无写权限): 不改名, 原名继续.
-    if std::fs::rename(&exe_path, &target).is_err() {
-        return;
-    }
+    #[test]
+    fn resolves_app_root_for_bin_layout_and_standalone_layout() {
+        let root = make_temp_dir("root");
+        let bin_dir = root.join("bin");
+        fs::create_dir_all(bin_dir.join("llbot")).unwrap();
 
-    println!("已重命名为 {}, 正在重新启动...", BRAND_EXE_NAME);
-    // 重启失败: 文件已是品牌名, 下次启动即生效; 本次仍以当前进程跑完, 不阻断.
-    // 保留调用目录, 重启后相对路径参数仍从用户启动 CLI 的位置解析.
-    if Command::new(&target).args(args).spawn().is_ok() {
-        std::process::exit(0);
+        // <root>/bin/<random> -> <root>
+        assert_eq!(resolve_app_root(&bin_dir.join("c7a9f2e1b.exe")), root);
+        assert_eq!(resolve_app_root(&bin_dir.join("c7a9f2e1b")), root);
+
+        // 根目录独立运行（不在 bin/ 下）-> 原目录
+        assert_eq!(resolve_app_root(&root.join("LuckyLillia.exe")), root);
+
+        // 名为 bin 但无 llbot 子目录的普通目录 -> 不误回退到上级
+        let isolated = make_temp_dir("isolated");
+        let isolated_bin = isolated.join("bin");
+        fs::create_dir_all(&isolated_bin).unwrap();
+        assert_eq!(resolve_app_root(&isolated_bin.join("c7a9f2e1b.exe")), isolated_bin);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&isolated);
     }
 }

@@ -5,8 +5,26 @@ export PATH=$PATH:/usr/bin:/usr/local/bin
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 
+find_cli_bin() {
+    local candidate
+    for candidate in "$SCRIPT_DIR/bin/"*; do
+        [ -f "$candidate" ] || continue
+        case "$(basename "$candidate")" in
+            *.bak) continue ;;
+        esac
+        printf '%s\n' "$candidate"
+        return 0
+    done
+    if [ -f "$SCRIPT_DIR/LuckyLillia" ]; then
+        printf '%s\n' "$SCRIPT_DIR/LuckyLillia"
+        return 0
+    fi
+    return 1
+}
+
 DISTRO=""
-LLBOT_CLI_BIN="$SCRIPT_DIR/LuckyLillia"
+mkdir -p "$SCRIPT_DIR/bin/llbot" 2>/dev/null || true
+LLBOT_CLI_BIN="$(find_cli_bin || true)"
 PROTOCOL_MODE=""
 DISPLAY_MODE=""
 LLBOT_ARGS=()
@@ -42,7 +60,7 @@ usage() {
 用法: $(basename "$0") [启动模式] [界面模式] [LuckyLillia 参数...]
 
 启动模式:
-  --headless              无头模式，直接运行 ./LuckyLillia（默认）
+  --headless              无头模式，直接启动内置 CLI（默认）
   --headed                有头模式，桥接官方 QQ 客户端
 
 界面模式（仅有头模式）:
@@ -51,8 +69,8 @@ usage() {
 
 其他选项:
   -h, --help              显示此帮助
-  其他未识别参数          原样透传给 ./LuckyLillia
-  --                      后续参数强制全部透传给 ./LuckyLillia
+  其他未识别参数          原样透传给内置 CLI
+  --                      后续参数强制全部透传给内置 CLI
 
 示例:
   $(basename "$0") --headless
@@ -158,6 +176,7 @@ choose_display_mode() {
 }
 
 parse_args "$@"
+[ -n "$LLBOT_CLI_BIN" ] || error "未在 $SCRIPT_DIR/bin/ 下找到 CLI 可执行文件"
 [ -z "$PROTOCOL_MODE" ] && choose_protocol_mode
 [ "$PROTOCOL_MODE" == "headed" ] && [ -z "$DISPLAY_MODE" ] && choose_display_mode
 

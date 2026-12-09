@@ -281,46 +281,112 @@ pub fn get_local_version(exe_dir: &Path, component: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub fn check_running_processes() -> Vec<(String, u32)> {
+pub fn check_running_processes(app_root: &Path) -> Vec<(String, u32)> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
+    use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
+    use winapi::um::processthreadsapi::OpenProcess;
+    use winapi::um::winbase::QueryFullProcessImageNameW;
+    use winapi::um::winnt::{HANDLE, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const MAX_PATH_LEN: usize = 260;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; MAX_PATH_LEN],
+    }
+
+    extern "system" {
+        fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> HANDLE;
+        fn Process32FirstW(h_snapshot: HANDLE, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(h_snapshot: HANDLE, lppe: *mut ProcessEntry32W) -> i32;
+    }
+
+    fn query_process_image_path(pid: u32) -> Option<PathBuf> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return None;
+            }
+            let mut buf = vec![0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+            CloseHandle(handle);
+            if ok == 0 || len == 0 {
+                return None;
+            }
+            Some(PathBuf::from(OsString::from_wide(&buf[..len as usize])))
+        }
+    }
+
     let mut running = Vec::new();
-    
-    // CLI 自身可能叫 llbot.exe (旧分发名) 或品牌名, 两个都要认, 否则改名后检测不到在跑的实例.
-    let targets = ["llbot.exe", crate::util::BRAND_EXE_NAME];
-    
-    let output = Command::new("tasklist")
-        .args(["/FO", "CSV", "/NH"])
-        .output();
-    
-    if let Ok(output) = output {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        for line in stdout.lines() {
-            let parts: Vec<&str> = line.split(',').collect();
-            if parts.len() >= 2 {
-                let name = parts[0].trim_matches('"');
-                let pid_str = parts[1].trim_matches('"');
-                
-                for target in &targets {
-                    // 品牌名按前缀认: 归一化失败 (无写权限等) 时进程名可能还是
-                    // LuckyLillia-win-x64.exe 这类分发名, 精确匹配会漏掉.
-                    let hit = if *target == crate::util::BRAND_EXE_NAME {
-                        name.to_ascii_lowercase().starts_with("luckylillia")
-                    } else {
-                        name.eq_ignore_ascii_case(target)
-                    };
-                    if hit {
-                        if let Ok(pid) = pid_str.parse::<u32>() {
-                            running.push((name.to_string(), pid));
-                        }
-                    }
+    let bin_dir = app_root.join("bin");
+    let current_exe_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().and_then(|n| n.to_str()).map(|s| s.to_string()));
+
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return running;
+        }
+
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                let pid = entry.th32_process_id;
+                let end = entry
+                    .sz_exe_file
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.sz_exe_file.len());
+                let name = String::from_utf16_lossy(&entry.sz_exe_file[..end]);
+                let lower = name.to_ascii_lowercase();
+
+                // 1) 按路径识别同目录 bin\ 下的任意随机名 CLI 实例（不含 bin\llbot\node.exe）
+                let hit_bin_dir = query_process_image_path(pid)
+                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                    .is_some_and(|parent| util::paths_equal(&parent, &bin_dir));
+                // 2) 兼容单 exe 模式（同名另一实例）及旧版 llbot* / LuckyLillia* 进程名
+                let hit_current = current_exe_name
+                    .as_deref()
+                    .is_some_and(|cur| name.eq_ignore_ascii_case(cur));
+                let hit_legacy = lower.ends_with(".exe")
+                    && (lower.starts_with("llbot")
+                        || lower.starts_with("luckylillia")
+                        || lower.starts_with("lucky-lillia"));
+
+                if hit_bin_dir || hit_current || hit_legacy {
+                    running.push((name, pid));
+                }
+
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
                 }
             }
         }
+
+        CloseHandle(snapshot);
     }
+
     running
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn check_running_processes() -> Vec<(String, u32)> {
+pub fn check_running_processes(_app_root: &Path) -> Vec<(String, u32)> {
     Vec::new()
 }
 
@@ -627,7 +693,7 @@ pub fn run_update(exe_dir: &Path) {
     
     #[cfg(target_os = "windows")]
     {
-        let mut running = check_running_processes();
+        let mut running = check_running_processes(exe_dir);
         // 避免误杀正在执行更新的当前进程. 只比 PID: 自身叫什么名字 (改名前/后) 都成立.
         let current_pid = std::process::id();
         running.retain(|(_, pid)| *pid != current_pid);
@@ -718,13 +784,13 @@ fn self_update(tarball_url: &str, exe_dir: &Path) -> Result<(), String> {
     use std::time::{SystemTime, UNIX_EPOCH};
     use std::os::windows::process::CommandExt;
     use winapi::um::winbase::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_CONSOLE};
-    
+
     let current_exe = env::current_exe()
         .map_err(|e| format!("获取当前exe路径失败: {}", e))?;
     let current_exe_name = current_exe.file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("llbot.exe");
-    
+
     let pid = std::process::id();
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -733,13 +799,19 @@ fn self_update(tarball_url: &str, exe_dir: &Path) -> Result<(), String> {
     let temp_dir = env::temp_dir().join(format!("llbot-cli-update-{}-{}", pid, ts));
     fs::create_dir_all(&temp_dir)
         .map_err(|e| format!("创建临时目录失败: {}", e))?;
-    
-    download_and_extract(tarball_url, &temp_dir)?;
-    
-    let new_exe = find_exe_in_dir(&temp_dir)
-        .ok_or("下载的更新包中未找到可执行文件")?;
-    
-    let backup_exe = exe_dir.join(format!("{}.bak", current_exe_name));
+
+    if let Err(e) = download_and_extract(tarball_url, &temp_dir) {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err(e);
+    }
+
+    let Some(new_exe) = find_exe_in_dir(&temp_dir) else {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return Err("下载的更新包中未找到可执行文件".to_string());
+    };
+
+    let backup_dir = current_exe.parent().unwrap_or(exe_dir);
+    let backup_exe = backup_dir.join(format!("{}.bak", current_exe_name));
     let batch_script = temp_dir.join("_update.bat");
     
     // 批处理：备份 -> 替换（带重试）-> 启动新版本 -> 清理
@@ -868,7 +940,8 @@ fn self_update(tarball_url: &str, exe_dir: &Path) -> Result<(), String> {
     let new_exe = find_exe_in_dir(&temp_dir)
         .ok_or("下载的更新包中未找到可执行文件")?;
     
-    let backup_exe = exe_dir.join(format!("{}.bak", current_exe_name));
+    let backup_dir = current_exe.parent().unwrap_or(exe_dir);
+    let backup_exe = backup_dir.join(format!("{}.bak", current_exe_name));
     
     if backup_exe.exists() {
         fs::remove_file(&backup_exe).ok();
@@ -885,6 +958,7 @@ fn self_update(tarball_url: &str, exe_dir: &Path) -> Result<(), String> {
     fs::set_permissions(&current_exe, fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("设置权限失败: {}", e))?;
     
+    let _ = fs::remove_file(&backup_exe);
     let _ = fs::remove_dir_all(&temp_dir);
     
     println!("更新完成！请重新启动程序。");

@@ -26,7 +26,7 @@ Linux / macOS 使用对应平台的 `LuckyLillia` 和 `node`。所有实例共�
 - 继承调用环境；`--parent-pid` 自动传入当前 CLI 的真实进程 ID，放在用户参数之前，供 LLBot 监控父进程
 - 注册信号处理后通过 `Command::group_spawn()` 启动 LLBot；该调用在创建进程后立即返回 `GroupChild`
 
-`--help` / `--version` 只依赖 CLI 自身，在 Windows 自我改名之前返回，不触发组件下载或改名。CLI 不预检查 Auth Token 文件；LLBot 可以读取文件或 `AUTH_TOKEN`，也可以先启动 WebUI，等待用户录入 Token。
+`--help` / `--version` 只依赖 CLI 自身，在清控制台标题与组件检查前返回，不触发组件下载。CLI 不预检查 Auth Token 文件；LLBot 可以读取文件或 `AUTH_TOKEN`，也可以先启动 WebUI，等待用户录入 Token。
 
 ## CLI 的参数契约
 
@@ -69,7 +69,8 @@ CLI 启动 LLBot 的逻辑是平台无关的：Windows / Linux / macOS 通过相
 
 | 位置 | 平台 | 作用 |
 |------|------|------|
-| `util::normalize_process_name` | Windows only | exe 自我改名，见 [windows-branding.md](windows-branding.md) |
+| `util::resolve_app_root` | 全平台 | CLI 随机名二进制位于 `<root>/bin/`（由根目录 `LuckyLillia.cmd` / `LuckyLillia.sh` 调用），进程自动把上级识别为应用根目录 |
+| `util::clear_console_title` | Windows only | 清空控制台窗口标题，见 [windows-branding.md](windows-branding.md) |
 | `windows_job::assign_to_job_object` | Windows only | Job Object 兜底杀子进程 |
 | `signal_hook` 的 SIGHUP / SIGTERM handler | **unix only** | 处理终端关闭和终止信号；Windows 使用 ctrlc + Job Object |
 | 给 node 补 `+x` 权限 | **非 Windows** | 为缺少执行位的 node 添加执行权限 |

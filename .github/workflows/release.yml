@@ -89,8 +89,8 @@ jobs:
           cp artifacts/llbot-cli-linux-arm64/LuckyLillia release/LuckyLillia-linux-arm64
           cp artifacts/llbot-cli-darwin-arm64/LuckyLillia release/LuckyLillia-macos-arm64
           chmod +x release/LuckyLillia-linux-x64 release/LuckyLillia-linux-arm64 release/LuckyLillia-macos-arm64
-          # The start scripts of the release packages; LuckyLillia.Bot's publish workflow downloads them as start.sh
-          cp scripts/start-linux.sh scripts/start-mac.sh release/
+          # The start scripts of the release packages; LuckyLillia.Bot's publish workflow downloads them as LuckyLillia.sh / LuckyLillia.cmd
+          cp scripts/start-linux.sh scripts/start-mac.sh scripts/start-win.cmd release/
           chmod +x release/start-linux.sh release/start-mac.sh
 
       - name: Create GitHub Release
