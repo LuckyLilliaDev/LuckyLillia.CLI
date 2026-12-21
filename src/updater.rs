@@ -637,12 +637,10 @@ pub fn ensure_required_components(exe_dir: &Path) -> Result<(), String> {
     let packages = ComponentPackages::for_current_platform();
     let mut changed = false;
 
-    // llbot（node + llbot.js）
+    // Only check llbot.js; Node.js is resolved separately via PATH or @luckylillia-dev/node-*.
     let llbot_dir = exe_dir.join("bin/llbot");
-    let node_exe = util::get_exe_name("node");
-    let node_path = llbot_dir.join(&node_exe);
     let llbot_js_path = llbot_dir.join("llbot.js");
-    if !node_path.exists() || !llbot_js_path.exists() {
+    if !llbot_js_path.exists() {
         println!("检测到 LLBot 组件未安装，正在自动下载...");
         let info = fetch_package_info(&packages.llbot_package)?;
         let url = get_tarball_url(&packages.llbot_package, &info.version);
@@ -1089,5 +1087,25 @@ mod tests {
             metadata_candidate_urls("https://registry.npmjs.org", "llbot-cli-win-x64"),
             vec!["https://registry.npmjs.org/llbot-cli-win-x64"]
         );
+    }
+
+    #[test]
+    fn skips_llbot_download_when_llbot_js_exists_without_local_node() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("llbot-cli-updater-{}", nanos));
+        let llbot_dir = root.join("bin/llbot");
+        let llbot_js = llbot_dir.join("llbot.js");
+        fs::create_dir_all(&llbot_dir).unwrap();
+        fs::write(&llbot_js, "// sentinel").unwrap();
+
+        assert!(ensure_required_components(&root).is_ok());
+        assert_eq!(fs::read_to_string(&llbot_js).unwrap(), "// sentinel");
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
